@@ -1,0 +1,96 @@
+--- a/src/control/owner/dialogue.rs
++++ b/src/control/owner/dialogue.rs
+@@ -275 +275 @@
+-            microphone.onset = SpeechOnset::default();
++            microphone.onset = SpeechOnset::configured();
+@@ -661 +661 @@
+-            onset: SpeechOnset::default(),
++            onset: SpeechOnset::configured(),
+@@ -715 +715 @@
+-                    *gate = SpeechOnset::default();
++                    *gate = SpeechOnset::configured();
+@@ -765,0 +766,3 @@
++    onset: usize,
++    gap_limit: usize,
++    ratio: f64,
+@@ -796,0 +800 @@
++            onset: 4800, gap_limit: 640, ratio: 2.8,
+@@ -812 +816,11 @@
+-    const ONSET: usize = 4_800;
++    fn configured() -> Self {
++        Self::profile(std::env::var("DESKDIVE_CLOSE_VOICE").as_deref() == Ok("1"))
++    }
++
++    fn profile(enabled: bool) -> Self {
++        if enabled {
++            Self { onset: 2560, gap_limit: 1280, ratio: 2.1, ..Self::default() }
++        } else {
++            Self::default()
++        }
++    }
+@@ -814 +828 @@
+-    const MAX_GAP: usize = 640;
++
+@@ -819 +833 @@
+-        2.8 * self.floor
++        self.ratio * self.floor
+@@ -842 +856 @@
+-        self.voiced = (self.voiced + window.samples).min(Self::ONSET);
++        self.voiced = (self.voiced + window.samples).min(self.onset);
+@@ -855 +869 @@
+-            if self.gap > Self::MAX_GAP {
++            if self.gap > self.gap_limit {
+@@ -879 +893 @@
+-            && self.voiced + self.window.samples >= Self::ONSET
++            && self.voiced + self.window.samples >= self.onset
+@@ -882 +896 @@
+-            self.voiced = Self::ONSET;
++            self.voiced = self.onset;
+@@ -894 +908 @@
+-        if window.voiced(self.threshold()) || (sustained && self.voiced + 1 < Self::ONSET) {
++        if window.voiced(self.threshold()) || (sustained && self.voiced + 1 < self.onset) {
+@@ -920 +934 @@
+-            if self.quiet >= Self::WINDOW && self.gap + self.quiet > Self::MAX_GAP {
++            if self.quiet >= Self::WINDOW && self.gap + self.quiet > self.gap_limit {
+@@ -935 +949 @@
+-                if self.voiced == Self::ONSET {
++                if self.voiced == self.onset {
+@@ -950 +964 @@
+-            if self.voiced == Self::ONSET {
++            if self.voiced == self.onset {
+@@ -965,0 +980,11 @@
++
++    #[test]
++    fn close_voice_detects_quiet_syllables_but_not_silence_or_clicks() {
++        let mut gate = SpeechOnset::profile(true);
++        assert!(gate.push(vec![30; 16000]).is_none());
++        assert!(gate.push(vec![24000; 80]).is_none());
++        assert!(gate.push(vec![0; 3200]).is_none());
++        let phrase = [vec![250; 1440], vec![0; 960], vec![250; 1440]].concat();
++        assert!(SpeechOnset::profile(false).push(phrase.clone()).is_none());
++        assert!(gate.push(phrase).is_some());
++    }
+--- a/src/models/brain/gemini_live.rs
++++ b/src/models/brain/gemini_live.rs
+@@ -396 +396,4 @@
+-                let bytes: Vec<_> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
++                let boost = std::env::var("DESKDIVE_CLOSE_VOICE").as_deref() == Ok("1");
++                let bytes: Vec<_> = pcm.iter().flat_map(|&s| {
++                    if boost { voice_gain(s) } else { s }.to_le_bytes()
++                }).collect();
+@@ -671,0 +675,15 @@
++
++// Apply gain only after the echo gate. Compress peaks without clipping.
++fn voice_gain(sample: i16) -> i16 {
++    let x = i32::from(sample);
++    (x * 65536 / (32768 + x.abs())) as i16
++}
++
++#[test]
++fn voice_gain_bounds() {
++    assert_eq!(voice_gain(0), 0);
++    assert_eq!(voice_gain(500), 984);
++    assert_eq!(voice_gain(-500), -984);
++    assert_eq!(voice_gain(i16::MIN), i16::MIN);
++    assert_eq!(voice_gain(i16::MAX), i16::MAX);
++}

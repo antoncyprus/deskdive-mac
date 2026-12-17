@@ -8,6 +8,8 @@
 
 # DeskDive
 
+[BB Voice для GetBB на Mac — установка и голосовые команды на русском](bb-voice/README.md)
+
 **16.3 MB native Rust open-source alternative to OpenAI Skydive. Millisecond local clicks with any model.**
 
 <p>
